@@ -2,7 +2,7 @@
 
 Limita la carga de **portátiles y teléfonos** con un enchufe inteligente Tuya: enciende el enchufe cuando la batería baja de un umbral y lo apaga al llegar al máximo, para alargar la vida de la batería.
 
-A diferencia de un simple temporizador, decide con el **estado real** de la batería y, si no hay, con una **estimación a partir del consumo** que mide el enchufe.
+A diferencia de un simple temporizador, prioriza el **estado real** de la batería. La estimación a partir del consumo se reserva para los dispositivos que admiten ese modo; DR Charger y Nico Charger no toman decisiones de carga con porcentajes estimados cuando falta una lectura real.
 
 ## Cómo decide
 
@@ -67,7 +67,12 @@ X-Token: una-clave-larga
 {"device": "movil", "percent": 54, "plugged": true}
 ```
 
-Si pasan `REMOTE_MAX_AGE` segundos sin datos, el programa pasa a la estimación por consumo.
+Si pasan `REMOTE_MAX_AGE` segundos sin datos, el comportamiento depende de `LOGICAL_DEVICE`:
+
+- `dr_charger` y `nico_charger`: la lectura se considera no disponible (`sin_dato`). No se usa el porcentaje estimado para decidir encender o apagar y se conserva el estado actual del enchufe.
+- `laptop` y dispositivos en modo heredado: se puede recurrir a la estimación por consumo cuando no hay una lectura real disponible.
+
+La protección eléctrica es independiente de la batería: en los tres dispositivos, cinco lecturas consecutivas válidas por debajo de 2 W provocan el apagado del enchufe.
 
 ### Varios enchufes
 
