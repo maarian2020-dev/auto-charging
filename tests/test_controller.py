@@ -114,8 +114,16 @@ def test_android_without_remote_data_does_not_use_estimate(cfg, plug):
 
 def test_android_stale_remote_does_not_turn_plug_on(cfg, plug):
     store = RemoteStore()
+    store.put(cfg.target, 15.0)
+    timestamp, percent, plugged = store._data[cfg.target]
+    store._data[cfg.target] = (timestamp - cfg.remote_max_age - 1, percent, plugged)
+
     c = Controller(cfg, plug, store, logical_device="dr_charger")
     c.est.pct = 15.0
+
+    pct, origin = c._percent()
+    assert pct == 15.0
+    assert origin == "sin_dato"
 
     c.step()
 
