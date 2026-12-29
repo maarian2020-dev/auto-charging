@@ -1,35 +1,65 @@
-# Reglas de carga. Se evalua la PRIMERA que coincida con el dia y la hora;
-# si ninguna coincide se usa BATTERY_LOW/BATTERY_HIGH de credentials.env.
-# Copia este fichero a rules.toml y ajustalo.
+# Reglas de carga multi-dispositivo.
+# Cada regla se aplica exclusivamente al LOGICAL_DEVICE indicado.
+# Los cargadores Android intentan llegar al 100 % a las 06:00.
+# El laptop mantiene un rango 20-80 % durante todo el dia.
 
-# Movil de noche: a las 07:30 debe estar al 100 %.
-# Mantiene 90-95 % (cerca del 100) y programa el ultimo tramo para llegar
-# al 100 % justo a las 07:30, usando el tiempo de carga aprendido de tu cargador.
+# ============================================================
+# DR CHARGER
+# ============================================================
+
 [[rule]]
-name = "noche"
+name = "dr_noche"
+device = "dr_charger"
 mode = "ready_by"
 start = "22:00"
-end = "07:30"
-ready_by = "07:30"
+end = "06:00"
+ready_by = "06:00"
 hold_low = 90
 hold_high = 95
 target = 100
 
-# Durante el dia: histeresis clasica para cuidar la bateria.
 [[rule]]
-name = "dia"
+name = "dr_dia"
+device = "dr_charger"
 mode = "range"
-start = "07:30"
+start = "06:00"
 end = "22:00"
 low = 20
 high = 80
 
-# Ejemplo solo para dias laborables (opcional):
-# [[rule]]
-# name = "trabajo"
-# mode = "range"
-# days = ["mon", "tue", "wed", "thu", "fri"]
-# start = "09:00"
-# end = "18:00"
-# low = 30
-# high = 70
+# ============================================================
+# NICO CHARGER
+# ============================================================
+
+[[rule]]
+name = "nico_noche"
+device = "nico_charger"
+mode = "ready_by"
+start = "22:00"
+end = "06:00"
+ready_by = "06:00"
+hold_low = 90
+hold_high = 95
+target = 100
+
+[[rule]]
+name = "nico_dia"
+device = "nico_charger"
+mode = "range"
+start = "06:00"
+end = "22:00"
+low = 20
+high = 80
+
+# ============================================================
+# PORTATIL
+# Sin planificacion nocturna: rango permanente 20-80 %.
+# El limite absoluto de seguridad del controlador sigue vigente.
+# ============================================================
+
+[[rule]]
+name = "laptop_todo_el_dia"
+device = "laptop"
+mode = "range"
+low = 20
+high = 80

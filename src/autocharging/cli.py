@@ -146,7 +146,8 @@ def main(argv=None):
         start_remote_server(cfg, store)
     learner = Learner(history) if history is not None else None
     controller = Controller(cfg, plug, store, history=history, rules=rules, learner=learner,
-                            ha_client=client, ha_battery=battery)
+                            ha_client=client, ha_battery=battery,
+                            logical_device=cfg.logical_device or None)
     log.info("Inicio: enchufe=%s, objetivo=%s, bateria=%s, cada %ds%s", cfg.backend, cfg.target,
              "Home Assistant" if battery else ("remoto/local"), cfg.poll,
              " [dry-run]" if args.dry_run else "")
