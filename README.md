@@ -89,40 +89,81 @@ Guía paso a paso, con los nombres de las entidades y la resolución de problema
 
 ## Reglas de carga personalizadas
 
-El rango fijo 20-80 % solo sirve si cargas siempre en las mismas condiciones. Con `rules.toml` defines **franjas horarias** con su propio comportamiento:
+Cada dispositivo tiene sus propias reglas, seleccionadas mediante `LOGICAL_DEVICE`.
 
-```bash
-cp rules.example.toml rules.toml
-```
+Identificadores:
+- `dr_charger`: DR Charger.
+- `nico_charger`: Nico Charger.
+- `laptop`: portátil.
 
-```toml
-# Móvil de noche: a las 07:30 debe estar al 100 %
-[[rule]]
-name = "noche"
-mode = "ready_by"
-start = "22:00"
-end = "07:30"
-ready_by = "07:30"   # hora a la que lo desenchufas
-hold_low = 90        # nivel de espera: se mantiene entre 90 y 95 %
-hold_high = 95
-target = 100
+Copia la plantilla para crear la configuración:
 
-# De día: cuidado de la batería
-[[rule]]
-name = "dia"
-mode = "range"
-start = "07:30"
-end = "22:00"
-low = 20
-high = 80
-```
+    cp rules.example.toml rules.toml
 
-- Se aplica la **primera regla** que coincide con el día y la hora (`days = ["mon", "tue", ...]` es opcional). Si ninguna coincide, se usan `BATTERY_LOW` y `BATTERY_HIGH`.
-- **`range`**: enciende por debajo de `low` y apaga por encima de `high`.
-- **`ready_by`**: mantiene el dispositivo en el nivel de espera y calcula cuándo empezar el último tramo para llegar a `target` **justo a la hora indicada**, usando el tiempo de carga aprendido de tu cargador. Así pasa el mínimo tiempo posible al 100 %.
-- Un nivel de espera más bajo (p. ej. 80-90 %) cuida más la batería; uno más alto te da margen si desenchufas antes de tiempo.
-- El límite global `BATTERY_ABS_MAX` se aplica a las reglas `range`; en `ready_by` el tope es `target`.
+### Planificación
 
+- DR Charger y Nico Charger: de 22:00 a 06:00 intentan alcanzar el 100 % a las 06:00, con banda de espera del 90-95 %. De 06:00 a 22:00 utilizan el rango 20-80 %.
+- Portátil: rango permanente 20-80 %, sin planificación nocturna.
+
+### Configuración TOML
+
+    [[rule]]
+    name = "dr_noche"
+    device = "dr_charger"
+    mode = "ready_by"
+    start = "22:00"
+    end = "06:00"
+    ready_by = "06:00"
+    hold_low = 90
+    hold_high = 95
+    target = 100
+
+    [[rule]]
+    name = "dr_dia"
+    device = "dr_charger"
+    mode = "range"
+    start = "06:00"
+    end = "22:00"
+    low = 20
+    high = 80
+
+    [[rule]]
+    name = "nico_noche"
+    device = "nico_charger"
+    mode = "ready_by"
+    start = "22:00"
+    end = "06:00"
+    ready_by = "06:00"
+    hold_low = 90
+    hold_high = 95
+    target = 100
+
+    [[rule]]
+    name = "nico_dia"
+    device = "nico_charger"
+    mode = "range"
+    start = "06:00"
+    end = "22:00"
+    low = 20
+    high = 80
+
+    [[rule]]
+    name = "laptop_todo_el_dia"
+    device = "laptop"
+    mode = "range"
+    low = 20
+    high = 80
+
+### Funcionamiento
+
+- Se selecciona la primera regla que coincide con dispositivo, día y hora.
+- `range` enciende por debajo de `low` y apaga al alcanzar `high`.
+- `ready_by` calcula cuándo iniciar la carga final para alcanzar `target` a la hora indicada.
+- `hold_low` y `hold_high` definen la banda de espera.
+- `ready_by` está permitido para DR Charger y Nico Charger, no para el portátil.
+- El límite absoluto `BATTERY_ABS_MAX` sigue protegiendo las reglas normales de rango.
+
+Si ninguna regla coincide, se utilizan `BATTERY_LOW` y `BATTERY_HIGH`.
 ## Aprendizaje y consejos
 
 El programa guarda en SQLite (`autocharging.db`) el porcentaje, la potencia y el estado del enchufe en cada ciclo, y aprende:

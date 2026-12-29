@@ -25,6 +25,7 @@ class Config:
     abs_max: float = 90.0
     poll: int = 60
     target: str = "local"
+    logical_device: str = ""
     remote_port: int = 0
     token: str = ""
     remote_max_age: int = 600
@@ -87,6 +88,7 @@ class Config:
             abs_max=_f("BATTERY_ABS_MAX", 90),
             poll=int(_f("POLL_SECONDS", 60)),
             target=os.getenv("TARGET_DEVICE", "local"),
+            logical_device=os.getenv("LOGICAL_DEVICE", "").strip().lower(),
             remote_port=int(_f("REMOTE_PORT", 0)),
             token=os.getenv("REMOTE_TOKEN", ""),
             remote_max_age=int(_f("REMOTE_MAX_AGE", 600)),

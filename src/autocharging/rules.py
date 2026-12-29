@@ -18,7 +18,7 @@ else:  # pragma: no cover
 DAYS = {"mon": 0, "tue": 1, "wed": 2, "thu": 3, "fri": 4, "sat": 5, "sun": 6,
         "lun": 0, "mar": 1, "mie": 2, "jue": 3, "vie": 4, "sab": 5, "dom": 6}
 ALLOWED_KEYS = {"name", "mode", "days", "start", "end", "low", "high",
-                "hold_low", "hold_high", "target", "ready_by"}
+                "hold_low", "hold_high", "target", "ready_by", "device"}
 
 
 def parse_time(text):
@@ -38,8 +38,11 @@ class Rule:
     start: Optional[time] = None
     end: Optional[time] = None
     days: frozenset = field(default_factory=lambda: frozenset(range(7)))
+    device: Optional[str] = None
 
     def validate(self):
+        if self.device is not None and not self.device.strip():
+            raise ValueError("el identificador device no puede estar vacio")
         if self.mode == "range":
             if not 0 <= self.low < self.high <= 100:
                 raise ValueError("en modo range se exige 0 <= low < high <= 100")
@@ -96,6 +99,7 @@ def _build(raw, index):
         start=parse_time(raw["start"]) if "start" in raw else None,
         end=parse_time(raw["end"]) if "end" in raw else None,
         days=days,
+        device=str(raw["device"]).strip().lower() if "device" in raw else None,
     )
     rule.validate()
     return rule
@@ -113,9 +117,12 @@ def load_rules(path):
     return rules
 
 
-def active_rule(rules, now, default):
-    """Primera regla del fichero cuya franja coincide; si ninguna, la regla por defecto."""
+def active_rule(rules, now, default, device_id=None):
+    """Primera regla coincidente, aislada por dispositivo."""
+    wanted = str(device_id).strip().lower() if device_id is not None else None
     for rule in rules:
+        if rule.device != wanted:
+            continue
         if rule.matches(now):
             return rule
     return default

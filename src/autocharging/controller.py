@@ -1,5 +1,6 @@
 """Logica de decision: cuando encender y apagar el enchufe."""
 import logging
+import math
 import re
 import time
 from datetime import datetime, timedelta
@@ -19,8 +20,9 @@ def _slug(text):
 
 class Controller:
     def __init__(self, cfg, plug, store, history=None, rules=None, learner=None, clock=None,
-                 ha_client=None, ha_battery=None):
+                 ha_client=None, ha_battery=None, logical_device=None):
         self.cfg, self.plug, self.store = cfg, plug, store
+        self.logical_device = logical_device
         self.history, self.rules, self.learner = history, rules or [], learner
         self.ha_client, self.ha_battery = ha_client, ha_battery
         self.clock = clock or datetime.now
@@ -29,6 +31,7 @@ class Controller:
         self.on_since = None
         self.max_power = 0.0
         self.low_count = 0
+        self.low_power_count = 0
         self.plugged = None
         self.topup_deadline = None   # carga final ya iniciada para esta hora limite
         self.last_pct = None
@@ -60,7 +63,32 @@ class Controller:
             if battery is not None:
                 self.plugged = battery.power_plugged
                 return float(battery.percent), "local"
+        if self.logical_device in ("dr_charger", "nico_charger"):
+            return self.est.pct, "sin_dato"
         return self.est.pct, "estimado"
+
+    def _track_low_power(self, on, power):
+        """Proteccion electrica: cinco lecturas consecutivas validas por debajo de 2 W."""
+        if not on:
+            self.low_power_count = 0
+            return False
+
+        if isinstance(power, bool) or power is None:
+            self.low_power_count = 0
+            return False
+
+        try:
+            watts = float(power)
+        except (TypeError, ValueError, OverflowError):
+            self.low_power_count = 0
+            return False
+
+        if not math.isfinite(watts) or watts < 0 or watts >= 2:
+            self.low_power_count = 0
+            return False
+
+        self.low_power_count = min(5, self.low_power_count + 1)
+        return self.low_power_count >= 5
 
     def _track_session(self, on, power):
         """Devuelve True si la caida de potencia indica fin de carga."""
@@ -92,19 +120,27 @@ class Controller:
         c = self.cfg
         rule = rule or default_rule(c)
         now = now or self.clock()
-        if rule.mode == "ready_by":
+        ready_by_allowed = self.logical_device in ("dr_charger", "nico_charger")
+
+        if rule.mode == "ready_by" and ready_by_allowed:
             cap, hi, lo = max(c.abs_max, rule.target), rule.hold_high, rule.hold_low
         else:
-            cap, hi, lo = max(c.abs_max, rule.high), rule.high, rule.low
+            cap, hi, lo = c.abs_max, min(rule.high, c.abs_max), rule.low
 
-        if on and pct >= cap:
-            return False, f"limite de seguridad {cap:.0f}%"
+        # Sin bateria fiable se conserva el estado del enchufe.
+        # La proteccion electrica independiente se ejecuta en step().
+        if origin == "sin_dato":
+            return None, ""
+
         if on and origin == "estimado" and taper:
             return False, "fin de carga detectado por caida de potencia"
         if on and minutes_on >= c.max_charge_min:
             return False, f"tiempo maximo de carga ({c.max_charge_min:.0f} min)"
 
-        if rule.mode == "ready_by":
+        if on and pct >= cap:
+            return False, f"limite de seguridad {cap:.0f}%"
+
+        if rule.mode == "ready_by" and ready_by_allowed:
             needed = self._needed(pct, rule.target)
             deadline = rule.deadline(now)
             start_at = deadline - timedelta(minutes=needed * 1.15 + 10)
@@ -160,28 +196,49 @@ class Controller:
             return
         self.errors = 0
         on, power = state.on, state.power_w
+
+        # No permitir que lecturas invalidas alteren el estimador o los detectores.
+        if isinstance(power, bool) or power is None:
+            power = None
+        else:
+            try:
+                power = float(power)
+            except (TypeError, ValueError, OverflowError):
+                power = None
+            else:
+                if not math.isfinite(power) or power < 0:
+                    power = None
+
         self._note_power(power)
+        electrical_shutdown = self._track_low_power(on, power)
         taper = self._track_session(on, power)
         self.est.update(on, power)
         pct, origin = self._percent()
         self.last_pct = (pct, origin)
-        if origin != "estimado":
+        if origin in ("ha", "remoto", "local"):
             self.est.sync(pct)
         now = self.clock()
-        rule = active_rule(self.rules, now, default_rule(self.cfg))
+        rule = active_rule(self.rules, now, default_rule(self.cfg), self.logical_device)
         if self.history is not None:
             self.history.record(time.time(), self.cfg.target, pct, origin, on, power, self.plugged)
         log.info("bateria=%.0f%% (%s) enchufe=%s potencia=%s regla=%s", pct, origin,
                  "ON" if on else "OFF", f"{power:.1f}W" if power is not None else "n/d", rule.name)
 
         minutes_on = (time.time() - self.on_since) / 60 if self.on_since else 0
-        want, reason = self.decide(pct, origin, on, taper, minutes_on, rule, now)
+        if electrical_shutdown:
+            want = False
+            reason = "proteccion electrica: cinco lecturas consecutivas por debajo de 2 W"
+        else:
+            want, reason = self.decide(pct, origin, on, taper, minutes_on, rule, now)
         if want is not None:
             log.info("Accion: %s -> %s", "ENCENDER" if want else "APAGAR", reason)
             if self.plug.set_state(want):
                 self.last_action = f"{'ON' if want else 'OFF'}: {reason}"
-                if not want and "potencia" in reason:
+                if not want and reason.startswith("fin de carga detectado"):
                     self.est.sync(100.0)  # recalibra: carga completa
+                if electrical_shutdown:
+                    self._track_session(False, None)
+                    on = False
                 if not want and reason.startswith("objetivo"):
                     self._notify(f"Bateria al {pct:.0f} %: ya puedes desenchufar.")
             else:
@@ -189,10 +246,11 @@ class Controller:
         self._publish(pct, origin, on, power, rule)
 
     def next_sleep(self):
-        pct, origin = self.last_pct or self._percent()
-        if origin != "estimado":
+        # Revalidar la antiguedad de la lectura en cada ciclo.
+        pct, origin = self._percent()
+        if origin not in ("estimado", "sin_dato"):
             now = self.clock()
-            rule = active_rule(self.rules, now, default_rule(self.cfg))
+            rule = active_rule(self.rules, now, default_rule(self.cfg), self.logical_device)
             edges = ((rule.hold_low, rule.hold_high) if rule.mode == "ready_by" else (rule.low, rule.high))
             if min(abs(pct - e) for e in edges) <= 3:
                 return min(self.cfg.poll, 20)

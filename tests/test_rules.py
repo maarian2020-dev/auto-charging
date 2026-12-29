@@ -30,7 +30,7 @@ def test_deadline_rolls_to_next_day():
 
 def test_load_example_file(tmp_path):
     rules = load_rules("rules.example.toml")
-    assert [r.name for r in rules] == ["noche", "dia"]
+    assert [r.name for r in rules] == ["dr_noche", "dr_dia", "nico_noche", "nico_dia", "laptop_todo_el_dia"]
     assert rules[0].mode == "ready_by" and rules[0].hold_low == 90
 
 
@@ -45,3 +45,57 @@ def test_invalid_rules_are_rejected(tmp_path):
     bad.write_text('[[rule]]\nlwo = 10\n')                      # errata en la clave
     with pytest.raises(ValueError):
         load_rules(bad)
+
+def test_rules_are_isolated_by_device(cfg):
+    now = datetime(2026, 11, 3, 23, 0)
+    default = default_rule(cfg)
+
+    dr = Rule("noche-dr", device="dr_charger")
+    nico = Rule("noche-nico", device="nico_charger")
+    laptop = Rule("dia-laptop", device="laptop")
+
+    rules = [dr, nico, laptop]
+
+    assert active_rule(rules, now, default, "dr_charger").name == "noche-dr"
+    assert active_rule(rules, now, default, "nico_charger").name == "noche-nico"
+    assert active_rule(rules, now, default, "laptop").name == "dia-laptop"
+    assert active_rule(rules, now, default, "otro").name == "por-defecto"
+
+
+def test_unassigned_rules_are_not_inherited_in_multi_device_mode(cfg):
+    now = datetime(2026, 11, 3, 23, 0)
+    default = default_rule(cfg)
+
+    global_rule = Rule("global")
+    dr_rule = Rule("noche-dr", device="dr_charger")
+
+    rules = [global_rule, dr_rule]
+
+    assert active_rule(rules, now, default, "dr_charger").name == "noche-dr"
+    assert active_rule(rules, now, default, "nico_charger").name == "por-defecto"
+    assert active_rule(rules, now, default).name == "global"
+
+
+def test_load_rule_with_device(tmp_path):
+    path = tmp_path / "devices.toml"
+    path.write_text(
+        '[[rule]]\nname = "noche-dr"\ndevice = "DR_CHARGER"\n'
+        'mode = "ready_by"\nready_by = "06:00"\n'
+        'hold_low = 90\nhold_high = 95\ntarget = 100\n',
+        encoding="utf-8",
+    )
+
+    rules = load_rules(path)
+
+    assert len(rules) == 1
+    assert rules[0].device == "dr_charger"
+    assert rules[0].ready_by == parse_time("06:00")
+
+def test_device_identifier_is_normalized():
+    rule = Rule("noche", device="  DR_CHARGER  ")
+    assert rule.device.strip().lower() == "dr_charger"
+
+
+def test_empty_device_identifier_is_rejected():
+    with pytest.raises(ValueError, match="device"):
+        Rule("invalida", device="   ").validate()
