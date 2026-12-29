@@ -40,6 +40,10 @@ class Rule:
     days: frozenset = field(default_factory=lambda: frozenset(range(7)))
     device: Optional[str] = None
 
+    def __post_init__(self):
+        if self.device is not None:
+            self.device = self.device.strip().lower()
+
     def validate(self):
         if self.device is not None and not self.device.strip():
             raise ValueError("el identificador device no puede estar vacio")
