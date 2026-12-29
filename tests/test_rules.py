@@ -93,7 +93,7 @@ def test_load_rule_with_device(tmp_path):
 
 def test_device_identifier_is_normalized():
     rule = Rule("noche", device="  DR_CHARGER  ")
-    assert rule.device.strip().lower() == "dr_charger"
+    assert rule.device == "dr_charger"
 
 
 def test_empty_device_identifier_is_rejected():
